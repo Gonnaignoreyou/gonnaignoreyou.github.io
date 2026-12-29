@@ -593,6 +593,7 @@ function backward() {
 fit(); forward(); setInterval(forward, INTERVAL_MS);
 
 const isMobile = matchMedia("(hover: none) and (pointer: coarse)").matches;
+const hasTouch = navigator.maxTouchPoints > 0 || "ontouchstart" in window;
 let suppressClick = false;
 
 function toggleFullscreen() {
@@ -612,7 +613,7 @@ document.addEventListener("keydown", e => {
   else if (e.key === "ArrowLeft") backward();
 });
 
-if (isMobile) {
+if (hasTouch) {
   let sx = 0, sy = 0, lp;
   const hold = () => { suppressClick = true; setTimeout(() => (suppressClick = false), 500); };
   document.addEventListener("touchstart", e => {
@@ -635,7 +636,7 @@ if (isMobile) {
 (function () {
   const rows = isMobile
     ? [["Swipe", "next or previous painting"], ["Hold", "night mode (auto, night, day)"], ["Tap", "fullscreen"], ["Caption", "open the artwork page"]]
-    : [["← →", "previous or next painting"], ["N", "night mode (auto, night, day)"], ["Click", "fullscreen"], ["Caption", "open the artwork page"]];
+    : [["← →", "previous or next painting"], ...(hasTouch ? [["Swipe", "previous or next (touchscreen)"]] : []), ["N", "night mode (auto, night, day)"], ["Click", "fullscreen"], ["Caption", "open the artwork page"]];
   const help = document.getElementById("help"), guide = document.getElementById("guide");
   guide.innerHTML = rows.map(r => `<div><b>${r[0]}</b>${r[1]}</div>`).join("");
   help.addEventListener("click", e => { e.stopPropagation(); help.classList.toggle("open"); clearTimeout(t); });
