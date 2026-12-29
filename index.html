@@ -290,7 +290,17 @@ async function fromRijks() {
       const pr = j.produced_by || {};
       date = (pr.timespan && pr.timespan.identified_by || []).map(x => x.content).filter(Boolean)[0] || "";
       medium = (j.made_of || []).map(x => x._label || x.content).filter(Boolean).slice(0, 2).join(", ");
-      who = (pr.part || []).map(p => (p.carried_out_by || [])[0] && p.carried_out_by[0]._label).filter(Boolean)[0] || "";
+      const actors = [];
+      const addActor = a => {
+        if (!a) return;
+        const en = (a.notation || []).find(n => n["@language"] === "en" && n["@value"]);
+        const nm = (a.identified_by || []).find(n => n.type === "Name" && n.content);
+        const v = en ? en["@value"] : nm ? nm.content : a._label;
+        if (v && !actors.includes(v)) actors.push(v);
+      };
+      (pr.carried_out_by || []).forEach(addActor);
+      (pr.part || []).forEach(p => (p.carried_out_by || []).forEach(addActor));
+      who = actors.slice(0, 2).join(" and ");
     } catch (e) {}
     let img = `https://iiif.micr.io/${m[1]}/full/!2400,2400/0/default.jpg`;
     try { await preload(img); } catch (e) { img = `https://iiif.micr.io/${m[1]}/full/max/0/default.jpg`; try { await preload(img); } catch (e2) { continue; } }
