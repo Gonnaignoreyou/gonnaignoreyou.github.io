@@ -34,9 +34,18 @@
   @media (orientation: portrait) { #caption { -webkit-line-clamp: 3; line-clamp: 3; height: 4.2em; } }
   @keyframes capIn { from { opacity: 0; } to { opacity: 1; } }
   #caption a { animation: capIn 1.5s ease; }
+  body { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+  #help { position: fixed; top: 2.5vmin; right: 3vmin; z-index: 10; transition: opacity 3s ease; }
+  #info { width: max(28px, 3.6vmin); height: max(28px, 3.6vmin); border-radius: 50%; border: 1px solid currentColor; background: transparent; color: #f2f0eb; opacity: .45; font: italic 600 max(14px, 2vmin) Georgia, serif; line-height: 1; padding: 0; display: flex; align-items: center; justify-content: center; }
+  #guide { position: absolute; right: 0; top: calc(100% + 1vmin); width: max-content; max-width: 80vw; box-sizing: border-box; padding: 1.6vmin 2.2vmin; background: rgba(0,0,0,.82); border: 1px solid rgba(255,255,255,.15); border-radius: 1vmin; font-size: max(13px, 1.9vmin); line-height: 1.7; opacity: 0; pointer-events: none; transition: opacity .4s ease; }
+  #guide b { display: inline-block; min-width: 4.2em; font-weight: 600; }
+  #help.open #guide { opacity: 1; }
+  @media (hover: hover) { #help:hover #guide { opacity: 1; } #help:hover #info { opacity: .9; } }
+  body.night #help { opacity: .5; }
 </style>
 </head>
 <body>
+<div id="help"><button id="info" type="button" aria-label="Show controls">i</button><div id="guide"></div></div>
 <div id="page">
   <div id="art">
     <div class="slot" id="a"><div class="frame"><img alt=""></div></div>
@@ -94,7 +103,7 @@ async function fromMet() {
     if (!o.isPublicDomain || !o.primaryImageSmall) continue;
     let img = o.primaryImage || o.primaryImageSmall;
     try { await preload(img); } catch (e) { img = o.primaryImageSmall; try { await preload(img); } catch (e2) { continue; } }
-    return { url: img, link: o.objectURL, text: [o.title, o.artistDisplayName || o.culture, o.objectDate].filter(Boolean).join(" · ") + " — The Met" };
+    return { url: img, link: o.objectURL, text: [o.title, o.artistDisplayName || o.culture, o.objectDate].filter(Boolean).join(" · ") + " — The Met, CC0" };
   }
   throw new Error("Met: no usable image");
 }
@@ -112,7 +121,7 @@ async function fromAic() {
     const d = aicPool.pop();
     const url = `https://www.artic.edu/iiif/2/${d.image_id}/full/1686,/0/default.jpg`;
     try { await preload(url); } catch (e) { continue; }
-    return { url, link: "https://www.artic.edu/artworks/" + d.id, text: [d.title, (d.artist_display || "").split("\n")[0], d.date_display].filter(Boolean).join(" · ") + " — Art Institute of Chicago" };
+    return { url, link: "https://www.artic.edu/artworks/" + d.id, text: [d.title, (d.artist_display || "").split("\n")[0], d.date_display].filter(Boolean).join(" · ") + " — Art Institute of Chicago, CC0" };
   }
   throw new Error("AIC: images blocked");
 }
@@ -134,7 +143,7 @@ async function fromCma() {
     if (!img) continue;
     try { await preload(img); } catch (e) { img = small; try { await preload(img); } catch (e2) { continue; } }
     const artist = ((d.creators && d.creators[0] && d.creators[0].description) || "").split(" (")[0];
-    return { url: img, link: d.url, text: [d.title, artist, d.creation_date].filter(Boolean).join(" · ") + " — Cleveland Museum of Art" };
+    return { url: img, link: d.url, text: [d.title, artist, d.creation_date].filter(Boolean).join(" · ") + " — Cleveland Museum of Art, CC0" };
   }
   throw new Error("CMA: no usable image");
 }
@@ -158,7 +167,7 @@ async function fromCommons() {
     const ii = p.imageinfo[0], url = ii.thumburl || ii.url;
     try { await preload(url); } catch (e) { continue; }
     const title = p.title.replace(/^File:/, "").replace(/\.[a-z]+$/i, "").replace(/ - Google Art Project.*$/i, "");
-    return { url, link: ii.descriptionurl, text: title + " — Wikimedia Commons" };
+    return { url, link: ii.descriptionurl, text: title + " — Wikimedia Commons, public domain" };
   }
   throw new Error("Commons: no usable image");
 }
@@ -237,14 +246,14 @@ initLocation();
 
 function applyNight() { document.body.classList.toggle("night", isNight()); }
 applyNight(); setInterval(applyNight, 30000);
-addEventListener("keydown", e => {
-  if (e.key.toLowerCase() !== "n") return;
+function cycleMode() {
   mode = mode === "auto" ? "night" : mode === "night" ? "day" : "auto";
   applyNight();
   cap.textContent = "Mode: " + mode;
   clearTimeout(capTimer);
   capTimer = setTimeout(() => { if (currentArt) renderCaption(currentArt); }, 2500);
-});
+}
+addEventListener("keydown", e => { if (e.key.toLowerCase() === "n") cycleMode(); });
 
 function measure(url) {
   return new Promise(res => {
@@ -339,14 +348,59 @@ function backward() {
 }
 fit(); forward(); setInterval(forward, INTERVAL_MS);
 
-document.body.addEventListener("click", () => {
-  if (!document.fullscreenElement) document.documentElement.requestFullscreen();
-  else document.exitFullscreen();
-});
+const isMobile = matchMedia("(hover: none) and (pointer: coarse)").matches;
+let suppressClick = false;
+
+function toggleFullscreen() {
+  const el = document.documentElement;
+  try {
+    const on = document.fullscreenElement || document.webkitFullscreenElement;
+    const fn = on ? (document.exitFullscreen || document.webkitExitFullscreen) : (el.requestFullscreen || el.webkitRequestFullscreen);
+    if (!fn) return;
+    const p = fn.call(on ? document : el);
+    if (p && p.catch) p.catch(() => {});
+  } catch (e) {}
+}
+document.body.addEventListener("click", () => { if (!suppressClick) toggleFullscreen(); });
+
 document.addEventListener("keydown", e => {
   if (e.key === "ArrowRight") forward();
   else if (e.key === "ArrowLeft") backward();
 });
+
+if (isMobile) {
+  let sx = 0, sy = 0, lp;
+  const hold = () => { suppressClick = true; setTimeout(() => (suppressClick = false), 500); };
+  document.addEventListener("touchstart", e => {
+    const t = e.touches[0]; sx = t.clientX; sy = t.clientY;
+    lp = setTimeout(() => { hold(); cycleMode(); }, 700);
+  }, { passive: true });
+  document.addEventListener("touchmove", e => {
+    const t = e.touches[0];
+    if (Math.abs(t.clientX - sx) > 10 || Math.abs(t.clientY - sy) > 10) clearTimeout(lp);
+  }, { passive: true });
+  document.addEventListener("touchend", e => {
+    clearTimeout(lp);
+    const t = e.changedTouches[0], dx = t.clientX - sx, dy = t.clientY - sy;
+    if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.5) {
+      hold();
+      if (dx < 0) forward(); else backward();
+    }
+  }, { passive: true });
+}
+(function () {
+  const rows = isMobile
+    ? [["Swipe", "next or previous picture"], ["Hold", "night mode (auto, night, day)"], ["Tap", "fullscreen"], ["Caption", "open the artwork page"]]
+    : [["← →", "previous or next picture"], ["N", "night mode (auto, night, day)"], ["Click", "fullscreen"], ["Caption", "open the artwork page"]];
+  const help = document.getElementById("help"), guide = document.getElementById("guide");
+  guide.innerHTML = rows.map(r => `<div><b>${r[0]}</b>${r[1]}</div>`).join("");
+  help.addEventListener("click", e => { e.stopPropagation(); help.classList.toggle("open"); clearTimeout(t); });
+  document.addEventListener("click", () => help.classList.remove("open"));
+  help.addEventListener("touchstart", e => e.stopPropagation(), { passive: true });
+  help.classList.add("open");
+  const t = setTimeout(() => help.classList.remove("open"), 5000);
+})();
+
 if ("wakeLock" in navigator) navigator.wakeLock.request("screen").catch(() => {});
 </script>
 </body>
