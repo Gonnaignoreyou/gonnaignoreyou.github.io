@@ -70,10 +70,12 @@ const AIC = "https://api.artic.edu/api/v1/artworks/search";
 const CMA = "https://openaccess-api.clevelandart.org/api/artworks/";
 const COMMONS = "https://commons.wikimedia.org/w/api.php";
 const INTERVAL_MS = 120000;
-const QUERIES = ["landscape", "portrait", "garden", "sea", "still life", "winter", "flowers", "city"];
+const QUERIES = ["landscape", "seascape", "cityscape", "garden", "flowers", "cats", "animals", "horses", "dogs", "birds"];
+const THEME_RE = /\b(landscapes?|seascapes?|cityscapes?|townscapes?|marines?|gardens?|parks?|rivers?|lakes?|mountains?|valleys?|coasts?|shores?|beach(?:es)?|harbou?rs?|canals?|villages?|forests?|woods?|meadows?|fields?|views? (?:of|on|near)|sunsets?|flowers?|floral|bouquets?|blossoms?|roses?|tulips?|irises|lil(?:y|ies)|sunflowers?|peonies|cats?|kittens?|dogs?|puppy|puppies|hounds?|horses?|foals?|cows?|cattle|oxen|sheep|lambs?|goats?|pigs?|birds?|swans?|ducks?|peacocks?|owls?|chickens?|roosters?|hens?|animals?|lions?|tigers?|deer|stags?|foxes|fox|rabbits?|hares?|fish|elephants?|monkeys?|bears?|wolf|wolves)\b/i;
+const onTheme = (...parts) => THEME_RE.test(parts.flat().filter(Boolean).join(" "));
 const slots = [document.getElementById("a"), document.getElementById("b")];
 const cap = document.getElementById("caption");
-let front = 0, metTotal = null, metIds = [], aicPool = [], cmaTotal = null, commonsPool = [], next = null;
+let front = 0, metTotals = {}, metIds = [], aicPool = [], cmaTotals = {}, commonsPool = [], next = null;
 
 function tick() {
   const n = new Date();
@@ -83,7 +85,9 @@ function tick() {
 setInterval(tick, 1000); tick();
 
 const q = () => QUERIES[Math.floor(Math.random() * QUERIES.length)];
-const preload = url => new Promise((res, rej) => { const i = new Image(); i.referrerPolicy = 'no-referrer'; i.onload = res; i.onerror = rej; i.src = url; });
+const _fetch = window.fetch.bind(window);
+window.fetch = (u, o = {}) => _fetch(u, { signal: AbortSignal.timeout(8000), ...o });
+const preload = url => new Promise((res, rej) => { const i = new Image(); i.referrerPolicy = 'no-referrer'; const to = setTimeout(() => { i.src = ""; rej(new Error("image timeout")); }, 12000); i.onload = () => { clearTimeout(to); res(); }; i.onerror = e => { clearTimeout(to); rej(e); }; i.src = url; });
 
 function line(title, artist, date, medium, place) {
   const c = s => { s = String(s || "").replace(/\s+/g, " ").trim(); return s.length > 400 ? s.slice(0, 397).trimEnd() + "…" : s; };
@@ -91,17 +95,18 @@ function line(title, artist, date, medium, place) {
 }
 
 async function fromMet() {
-  const q11 = `${MET.replace("/v1", "/v1.1")}/search?hasImages=true&medium=Paintings|Drawings|Prints&q=*`;
-  for (let t = 0; t < 12; t++) {
+  const base = `${MET.replace("/v1", "/v1.1")}/search?hasImages=true&medium=Paintings|Drawings|Prints&tags=true`;
+  for (let t = 0; t < 14; t++) {
     if (!metIds.length) {
-      if (metTotal === null) {
-        const r0 = await fetch(`${q11}&limit=1`);
+      const kw = q();
+      if (metTotals[kw] === undefined) {
+        const r0 = await fetch(`${base}&q=${encodeURIComponent(kw)}&limit=1`);
         if (!r0.ok) throw new Error("Met HTTP " + r0.status);
-        metTotal = (await r0.json()).total || 0;
-        if (!metTotal) { metTotal = null; throw new Error("Met: no results"); }
+        metTotals[kw] = (await r0.json()).total || 0;
       }
-      const reach = Math.min(metTotal, 10000);
-      const r = await fetch(`${q11}&offset=${Math.floor(Math.random() * Math.max(1, reach - 100))}&limit=100`);
+      if (!metTotals[kw]) continue;
+      const reach = Math.min(metTotals[kw], 10000);
+      const r = await fetch(`${base}&q=${encodeURIComponent(kw)}&offset=${Math.floor(Math.random() * Math.max(1, reach - 100))}&limit=100`);
       if (!r.ok) throw new Error("Met HTTP " + r.status);
       metIds = ((await r.json()).objectIDs || []).sort(() => Math.random() - 0.5);
       if (!metIds.length) continue;
@@ -110,6 +115,7 @@ async function fromMet() {
     try { o = await (await fetch(`${MET}/objects/${metIds.pop()}`)).json(); } catch (e) { continue; }
     if (!o.isPublicDomain || !o.primaryImageSmall) continue;
     if (!/paint|drawing|print|watercolo|pastel|miniature|etching|engraving|lithograph|woodcut/i.test(`${o.classification} ${o.objectName}`)) continue;
+    if (!onTheme(o.title, (o.tags || []).map(x => x.term))) continue;
     let img = o.primaryImage || o.primaryImageSmall;
     try { await preload(img); } catch (e) { img = o.primaryImageSmall; try { await preload(img); } catch (e2) { continue; } }
     return { url: img, link: o.objectURL, text: line(o.title, o.artistDisplayName || o.culture, o.objectDate, o.medium, "The Metropolitan Museum of Art, New York") };
@@ -120,12 +126,12 @@ async function fromMet() {
 async function fromAic() {
   for (let t = 0; t < 10; t++) {
     if (!aicPool.length) {
-      const u = `${AIC}?q=${encodeURIComponent(q())}&query[term][is_public_domain]=true&query[term][artwork_type_title]=Painting&fields=id,title,artist_display,date_display,medium_display,image_id&limit=100`;
+      const u = `${AIC}?q=${encodeURIComponent(q())}&query[term][is_public_domain]=true&query[term][artwork_type_title]=Painting&fields=id,title,artist_display,date_display,medium_display,subject_titles,term_titles,theme_titles,image_id&limit=100`;
       const r = await fetch(u);
       if (!r.ok) throw new Error("AIC HTTP " + r.status);
       const j = await r.json();
-      aicPool = (j.data || []).filter(d => d.image_id).sort(() => Math.random() - 0.5);
-      if (!aicPool.length) throw new Error("AIC: no results");
+      aicPool = (j.data || []).filter(d => d.image_id && onTheme(d.title, d.subject_titles, d.term_titles, d.theme_titles)).sort(() => Math.random() - 0.5);
+      if (!aicPool.length) continue;
     }
     const d = aicPool.pop();
     const url = `https://www.artic.edu/iiif/2/${d.image_id}/full/1686,/0/default.jpg`;
@@ -136,14 +142,15 @@ async function fromAic() {
 }
 
 async function fromCma() {
-  const base = `${CMA}?type=Painting&cc0&has_image=1&limit=1&fields=id,title,creators,creation_date,technology,images,url`;
-  if (cmaTotal === null) {
-    const j0 = await (await fetch(base)).json();
-    cmaTotal = (j0.info && j0.info.total) || 0;
-    if (!cmaTotal) { cmaTotal = null; throw new Error("CMA: no results"); }
-  }
-  for (let t = 0; t < 6; t++) {
-    const r = await fetch(`${base}&skip=${Math.floor(Math.random() * cmaTotal)}`);
+  for (let t = 0; t < 8; t++) {
+    const kw = q();
+    const base = `${CMA}?type=Painting&cc0&has_image=1&q=${encodeURIComponent(kw)}&limit=1&fields=id,title,creators,creation_date,technology,images,url`;
+    if (cmaTotals[kw] === undefined) {
+      const j0 = await (await fetch(base)).json();
+      cmaTotals[kw] = (j0.info && j0.info.total) || 0;
+    }
+    if (!cmaTotals[kw]) continue;
+    const r = await fetch(`${base}&skip=${Math.floor(Math.random() * cmaTotals[kw])}`);
     if (!r.ok) throw new Error("CMA HTTP " + r.status);
     const d = ((await r.json()).data || [])[0];
     if (!d || !d.images) continue;
@@ -158,17 +165,17 @@ async function fromCma() {
 }
 
 async function fromCommons() {
-  for (let t = 0; t < 4; t++) {
+  for (let t = 0; t < 6; t++) {
     if (!commonsPool.length) {
       const letter = String.fromCharCode(65 + Math.floor(Math.random() * 26));
-      const u = `${COMMONS}?action=query&generator=categorymembers&gcmtitle=Category:Google_Art_Project_paintings&gcmtype=file&gcmsort=sortkey&gcmstartsortkeyprefix=${letter}&gcmlimit=30&prop=imageinfo&iiprop=url|extmetadata&iiurlwidth=1800&format=json&origin=*`;
+      const u = `${COMMONS}?action=query&generator=categorymembers&gcmtitle=Category:Google_Art_Project_paintings&gcmtype=file&gcmsort=sortkey&gcmstartsortkeyprefix=${letter}&gcmlimit=50&prop=imageinfo&iiprop=url|extmetadata&iiurlwidth=1800&format=json&origin=*`;
       const r = await fetch(u);
       if (!r.ok) throw new Error("Commons HTTP " + r.status);
       const pages = Object.values(((await r.json()).query || {}).pages || {});
       commonsPool = pages.filter(p => {
         const ii = p.imageinfo && p.imageinfo[0];
         const lic = ii && ii.extmetadata && ii.extmetadata.LicenseShortName && ii.extmetadata.LicenseShortName.value || "";
-        return ii && (ii.thumburl || ii.url) && /^(public domain|pd|cc0)/i.test(lic);
+        return ii && (ii.thumburl || ii.url) && /^(public domain|pd|cc0)/i.test(lic) && onTheme(p.title.replace(/_/g, " "), ((ii.extmetadata.Categories || {}).value || "").split("|"), ((ii.extmetadata.ObjectName || {}).value || ""));
       }).sort(() => Math.random() - 0.5);
     }
     const p = commonsPool.pop();
@@ -212,19 +219,21 @@ async function fromCommons() {
 }
 
 const HARVARD_KEY = "";   // free key from harvardartmuseums.org/collections/api; Harvard is skipped while this is empty
-let harvardTotalPages = null, harvardPool = [];
+let harvardPages = {}, harvardPool = [];
 
 async function fromHarvard() {
   if (!HARVARD_KEY) throw new Error("Harvard: no API key");
   for (let t = 0; t < 8; t++) {
     if (!harvardPool.length) {
-      const base = `https://api.harvardartmuseums.org/object?apikey=${HARVARD_KEY}&classification=Paintings|Drawings|Prints&hasimage=1&size=100&fields=title,dated,medium,people,url,primaryimageurl,baseimageurl,imagepermissionlevel`;
-      if (harvardTotalPages === null) {
+      const kw = q();
+      const base = `https://api.harvardartmuseums.org/object?apikey=${HARVARD_KEY}&classification=Paintings|Drawings|Prints&hasimage=1&keyword=${encodeURIComponent(kw)}&fields=title,dated,medium,people,url,primaryimageurl,baseimageurl,imagepermissionlevel`;
+      if (harvardPages[kw] === undefined) {
         const r0 = await fetch(base + "&size=1");
         if (!r0.ok) throw new Error("Harvard HTTP " + r0.status);
-        harvardTotalPages = Math.max(1, Math.ceil(((await r0.json()).info || {}).totalrecords / 100) || 1);
+        harvardPages[kw] = Math.ceil((((await r0.json()).info || {}).totalrecords || 0) / 100);
       }
-      const r = await fetch(`${base}&page=${1 + Math.floor(Math.random() * harvardTotalPages)}`);
+      if (!harvardPages[kw]) continue;
+      const r = await fetch(`${base}&size=100&page=${1 + Math.floor(Math.random() * harvardPages[kw])}`);
       if (!r.ok) throw new Error("Harvard HTTP " + r.status);
       harvardPool = ((await r.json()).records || []).filter(o => o.imagepermissionlevel === 0 && (o.baseimageurl || o.primaryimageurl)).sort(() => Math.random() - 0.5);
     }
@@ -270,8 +279,7 @@ async function fromRijks() {
   for (let t = 0; t < 8; t++) {
     if (!rijksPool.length) {
       const ty = rijksTypes[Math.floor(Math.random() * rijksTypes.length)];
-      const dec = 150 + Math.floor(Math.random() * 42);
-      const r = await fetch(`https://data.rijksmuseum.nl/search/collection?type=${ty}&imageAvailable=true&creationDate=${dec}?`);
+      const r = await fetch(`https://data.rijksmuseum.nl/search/collection?type=${ty}&imageAvailable=true&title=${encodeURIComponent(q())}`);
       if (!r.ok) throw new Error("Rijksmuseum HTTP " + r.status);
       rijksPool = ((await r.json()).orderedItems || []).map(i => i.id).filter(Boolean).sort(() => Math.random() - 0.5);
       if (!rijksPool.length) continue;
@@ -315,6 +323,7 @@ async function fromRijks() {
     } catch (e) {}
     let img = `https://iiif.micr.io/${m[1]}/full/!2400,2400/0/default.jpg`;
     try { await preload(img); } catch (e) { img = `https://iiif.micr.io/${m[1]}/full/max/0/default.jpg`; try { await preload(img); } catch (e2) { continue; } }
+    if (!onTheme(title)) continue;
     return { url: img, link: objnum ? "https://www.rijksmuseum.nl/en/collection/" + encodeURIComponent(objnum) : id, text: line(title || "Untitled", who, date, medium, "Rijksmuseum, Amsterdam") };
   }
   throw new Error("Rijksmuseum: no usable image");
@@ -371,16 +380,27 @@ async function fromGetty() {
     (pr.part || []).forEach(p => (p.carried_out_by || []).forEach(addA));
     const date = (pr.timespan && pr.timespan.identified_by || []).map(x => x.content).filter(Boolean)[0] || "";
     const medium = (j.made_of || []).map(x => x._label).filter(Boolean).slice(0, 2).join(", ");
+    if (!onTheme(title)) continue;
     return { url: img, link: id, text: line(title || "Untitled", actors.slice(0, 2).join(" and "), date, medium, "J. Paul Getty Museum, Los Angeles") };
   }
   throw new Error("Getty: no usable image");
 }
 
+const health = new Map();
+async function trySource(src) {
+  const st = health.get(src) || { fails: 0, until: 0 };
+  try { const r = await src(); st.fails = 0; health.set(src, st); return r; }
+  catch (e) { st.fails++; if (st.fails >= 3) { st.until = Date.now() + 600000; st.fails = 0; } health.set(src, st); throw e; }
+}
 async function fetchOne() {
+  const all = [fromMet, fromAic, fromCma, fromCommons, fromRijks, fromGetty, ...(HARVARD_KEY ? [fromHarvard] : [])].sort(() => Math.random() - 0.5);
+  const live = all.filter(s => ((health.get(s) || {}).until || 0) < Date.now());
+  const pool = live.length ? live : all;
   const errs = [];
-  const sources = [fromMet, fromAic, fromCma, fromCommons, fromRijks, fromGetty, ...(HARVARD_KEY ? [fromHarvard] : [])].sort(() => Math.random() - 0.5);
-  for (const src of sources) {
-    try { return await src(); } catch (e) { errs.push(e && e.message ? e.message : String(e)); }
+  const note = e => { errs.push(e && e.message ? e.message : String(e)); throw e; };
+  try { return await Promise.any(pool.slice(0, 3).map(s => trySource(s).catch(note))); } catch (e) {}
+  for (const s of pool.slice(3)) {
+    try { return await trySource(s); } catch (e) { errs.push(e && e.message ? e.message : String(e)); }
   }
   cap.textContent = "Could not load art: " + errs.join("; ");
   return null;
