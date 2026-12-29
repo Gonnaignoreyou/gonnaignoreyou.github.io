@@ -1,111 +1,353 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en-GB">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Mohammad Jamal Nasir</title>
-
-  <!-- Google Fonts for a clean/modern + regal pairing -->
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@600;700&family=Open+Sans:wght@400;600&display=swap" rel="stylesheet">
-
-  <style>
-    :root {
-      /* Regal palette */
-      --regal-green: #013220;
-      --gold: #d4af37;
-      --white: #ffffff;
-    }
-    * { box-sizing: border-box; margin: 0; padding: 0; }
-
-    body {
-      background: var(--regal-green);
-      color: var(--gold);
-      font-family: 'Open Sans', sans-serif;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      min-height: 100vh;
-      text-align: center;
-      padding: 2rem;
-    }
-
-    .card {
-      max-width: 480px;
-      width: 100%;
-      border: 2px solid var(--gold);
-      border-radius: 24px;
-      padding: 2.5rem 2rem;
-      box-shadow: 0 0 15px rgba(0,0,0,0.25);
-      backdrop-filter: blur(4px);
-    }
-
-    h1 {
-      font-family: 'Playfair Display', serif;
-      font-weight: 700;
-      /* Responsive clamp keeps it readable but prevents overflow on tiny screens */
-      font-size: clamp(1.75rem, 6.5vw, 2.25rem);
-      line-height: 1.2;
-      overflow-wrap: anywhere; /* force break if still too long */
-      margin-bottom: .5rem;
-      color: var(--gold);
-    }
-
-    h2 {
-      font-size: 1.25rem;
-      margin-bottom: 1.5rem;
-      letter-spacing: .5px;
-    }
-
-    a {
-      color: var(--gold);
-      text-decoration: none;
-      font-weight: 600;
-      display: inline-block;
-      margin: .5rem;
-      transition: transform .15s ease-in-out;
-    }
-    a:hover { transform: translateY(-2px); }
-
-    .button {
-      border: 2px solid var(--gold);
-      border-radius: 9999px; /* pill */
-      padding: .5rem 1.5rem;
-    }
-
-    .footer {
-      margin-top: 1.5rem;
-      font-size: .875rem;
-      color: rgba(212, 175, 55, .75);
-    }
-  </style>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Art Clock</title>
+<style>
+  :root { --maxw: 80vw; --maxh: 60vh; }
+  html, body { margin: 0; height: 100%; background: #0d0d0d; overflow: hidden; font-family: "Helvetica Neue", Arial, sans-serif; color: #f2f0eb; }
+  #page { height: 100%; display: flex; flex-direction: column; box-sizing: border-box; padding: 5vmin 6vmin 4.5vmin; gap: 3vmin; }
+  #art { position: relative; flex: 1; min-height: 0; }
+  .slot { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; opacity: 0; transition: opacity 2s ease; }
+  .slot.on { opacity: 1; }
+  .frame { border: 1.1vmin solid #2a2018; padding: 2.2vmin; background: #ece8df; box-shadow: 0 1.5vmin 5vmin rgba(0,0,0,.7), inset 0 0 1.2vmin rgba(0,0,0,.25); }
+  .frame img { display: block; max-width: var(--maxw); max-height: var(--maxh); width: auto; height: auto; box-shadow: 0 0 .8vmin rgba(0,0,0,.45); }
+  #foot { display: flex; justify-content: space-between; align-items: flex-end; gap: 4vmin; }
+  #time { font-size: min(9vh, 15vw); font-weight: 200; line-height: 1; letter-spacing: .02em; font-variant-numeric: tabular-nums; }
+  #date { font-size: min(2.8vh, 4.4vw); margin-top: 1vh; opacity: .85; }
+  #caption { font-size: min(1.8vh, 3vw); opacity: .55; text-align: right; max-width: 42%; line-height: 1.4; }
+  @media (orientation: portrait) {
+    #foot { flex-direction: column; align-items: flex-start; gap: 1.5vh; }
+    #caption { text-align: left; max-width: 100%; }
+  }
+  .slot { transition: opacity 2s ease, filter 3s ease; }
+  #clock, #caption { transition: opacity 3s ease, color 3s ease; }
+  body.night { background: #050505; }
+  body.night .slot { filter: brightness(.55) saturate(.85); }
+  body.night #clock { opacity: .3; color: #d8c4a0; }
+  body.night #caption { opacity: .3; }
+  #caption a { color: inherit; text-decoration: none; }
+  #caption a:hover { text-decoration: none; }
+  body.hide-cursor, body.hide-cursor * { cursor: none; }
+  #caption { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; height: 2.8em; }
+  @media (orientation: portrait) { #caption { -webkit-line-clamp: 3; line-clamp: 3; height: 4.2em; } }
+  @keyframes capIn { from { opacity: 0; } to { opacity: 1; } }
+  #caption a { animation: capIn 1.5s ease; }
+</style>
 </head>
 <body>
-  <main class="card">
-    <h1>Mohammad JAMAL Nasir</h1>
+<div id="page">
+  <div id="art">
+    <div class="slot" id="a"><div class="frame"><img alt=""></div></div>
+    <div class="slot" id="b"><div class="frame"><img alt=""></div></div>
+  </div>
+  <div id="foot">
+    <div id="clock"><div id="time"></div><div id="date"></div></div>
+    <div id="caption"></div>
+  </div>
+</div>
+<script>
+const showErr = m => { const c = document.getElementById("caption"); if (c) c.textContent = "Error: " + m; };
+addEventListener("error", e => showErr(e.message + " (line " + e.lineno + ")"));
+addEventListener("unhandledrejection", e => showErr(e.reason && e.reason.message ? e.reason.message : String(e.reason)));
+</script>
+<script>
+const MET = "https://collectionapi.metmuseum.org/public/collection/v1";
+const AIC = "https://api.artic.edu/api/v1/artworks/search";
+const CMA = "https://openaccess-api.clevelandart.org/api/artworks/";
+const COMMONS = "https://commons.wikimedia.org/w/api.php";
+const INTERVAL_MS = 600000;
+const QUERIES = ["landscape", "portrait", "garden", "sea", "still life", "winter", "flowers", "city"];
+const slots = [document.getElementById("a"), document.getElementById("b")];
+const cap = document.getElementById("caption");
+let front = 0, metDepts = null, metByDept = {}, aicPool = [], cmaTotal = null, commonsPool = [], next = null;
 
-    <p><a href="mailto:hello@mjamalnasir.com" class="button">Email Me</a></p>
+function tick() {
+  const n = new Date();
+  document.getElementById("time").textContent = n.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", hour12: false });
+  document.getElementById("date").textContent = n.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
+}
+setInterval(tick, 1000); tick();
 
-    <p>
-      <a href="https://www.instagram.com/gonnaignoreyou" target="_blank" rel="noopener" aria-label="Instagram">Instagram</a> |
-      <a href="https://www.linkedin.com/in/mjamalnasir/" target="_blank" rel="noopener" aria-label="LinkedIn">LinkedIn</a>
-    </p>
+const q = () => QUERIES[Math.floor(Math.random() * QUERIES.length)];
+const preload = url => new Promise((res, rej) => { const i = new Image(); i.referrerPolicy = 'no-referrer'; i.onload = res; i.onerror = rej; i.src = url; });
 
-    <p>
-      <a href="https://nasheman.mjamalnasir.com/index.php/apps/appointments/pub/VqcANQbGq2zcYrqw/form" target="_blank" rel="noopener" class="button">Book an Appointment</a>
-    </p>
+async function fromMet() {
+  if (!metDepts) {
+    const r = await fetch(`${MET}/departments`);
+    if (!r.ok) throw new Error("Met HTTP " + r.status);
+    metDepts = ((await r.json()).departments || []).map(d => d.departmentId);
+    if (!metDepts.length) { metDepts = null; throw new Error("Met: no departments"); }
+  }
+  for (let t = 0; t < 25; t++) {
+    const dept = metDepts[Math.floor(Math.random() * metDepts.length)];
+    if (!metByDept[dept]) {
+      const r = await fetch(`${MET}/objects?departmentIds=${dept}`);
+      if (!r.ok) continue;
+      metByDept[dept] = ((await r.json()).objectIDs || []).sort(() => Math.random() - 0.5);
+    }
+    const id = metByDept[dept].pop();
+    if (!id) continue;
+    let o;
+    try { o = await (await fetch(`${MET}/objects/${id}`)).json(); } catch (e) { continue; }
+    if (!o.isPublicDomain || !o.primaryImageSmall) continue;
+    let img = o.primaryImage || o.primaryImageSmall;
+    try { await preload(img); } catch (e) { img = o.primaryImageSmall; try { await preload(img); } catch (e2) { continue; } }
+    return { url: img, link: o.objectURL, text: [o.title, o.artistDisplayName || o.culture, o.objectDate].filter(Boolean).join(" · ") + " — The Met" };
+  }
+  throw new Error("Met: no usable image");
+}
 
-    <p>
-      <a href="http://ogy.de/sr35" target="_blank" rel="noopener" class="button">View Calendar</a>
-    </p>
+async function fromAic() {
+  for (let t = 0; t < 10; t++) {
+    if (!aicPool.length) {
+      const u = `${AIC}?q=${encodeURIComponent(q())}&query[term][is_public_domain]=true&fields=id,title,artist_display,date_display,image_id&limit=100`;
+      const r = await fetch(u);
+      if (!r.ok) throw new Error("AIC HTTP " + r.status);
+      const j = await r.json();
+      aicPool = (j.data || []).filter(d => d.image_id).sort(() => Math.random() - 0.5);
+      if (!aicPool.length) throw new Error("AIC: no results");
+    }
+    const d = aicPool.pop();
+    const url = `https://www.artic.edu/iiif/2/${d.image_id}/full/1686,/0/default.jpg`;
+    try { await preload(url); } catch (e) { continue; }
+    return { url, link: "https://www.artic.edu/artworks/" + d.id, text: [d.title, (d.artist_display || "").split("\n")[0], d.date_display].filter(Boolean).join(" · ") + " — Art Institute of Chicago" };
+  }
+  throw new Error("AIC: images blocked");
+}
 
-    <div class="footer">© <span id="yr"></span> Jamal</div>
-  </main>
+async function fromCma() {
+  const base = `${CMA}?type=Painting&cc0&has_image=1&limit=1&fields=id,title,creators,creation_date,images,url`;
+  if (cmaTotal === null) {
+    const j0 = await (await fetch(base)).json();
+    cmaTotal = (j0.info && j0.info.total) || 0;
+    if (!cmaTotal) { cmaTotal = null; throw new Error("CMA: no results"); }
+  }
+  for (let t = 0; t < 6; t++) {
+    const r = await fetch(`${base}&skip=${Math.floor(Math.random() * cmaTotal)}`);
+    if (!r.ok) throw new Error("CMA HTTP " + r.status);
+    const d = ((await r.json()).data || [])[0];
+    if (!d || !d.images) continue;
+    const big = d.images.print && d.images.print.url, small = d.images.web && d.images.web.url;
+    let img = big || small;
+    if (!img) continue;
+    try { await preload(img); } catch (e) { img = small; try { await preload(img); } catch (e2) { continue; } }
+    const artist = ((d.creators && d.creators[0] && d.creators[0].description) || "").split(" (")[0];
+    return { url: img, link: d.url, text: [d.title, artist, d.creation_date].filter(Boolean).join(" · ") + " — Cleveland Museum of Art" };
+  }
+  throw new Error("CMA: no usable image");
+}
 
-  <script>
-    // Auto-update copyright year
-    document.getElementById('yr').textContent = new Date().getFullYear();
-  </script>
+async function fromCommons() {
+  for (let t = 0; t < 4; t++) {
+    if (!commonsPool.length) {
+      const letter = String.fromCharCode(65 + Math.floor(Math.random() * 26));
+      const u = `${COMMONS}?action=query&generator=categorymembers&gcmtitle=Category:Google_Art_Project_paintings&gcmtype=file&gcmsort=sortkey&gcmstartsortkeyprefix=${letter}&gcmlimit=30&prop=imageinfo&iiprop=url|extmetadata&iiurlwidth=1800&format=json&origin=*`;
+      const r = await fetch(u);
+      if (!r.ok) throw new Error("Commons HTTP " + r.status);
+      const pages = Object.values(((await r.json()).query || {}).pages || {});
+      commonsPool = pages.filter(p => {
+        const ii = p.imageinfo && p.imageinfo[0];
+        const lic = ii && ii.extmetadata && ii.extmetadata.LicenseShortName && ii.extmetadata.LicenseShortName.value || "";
+        return ii && (ii.thumburl || ii.url) && /^(public domain|pd|cc0)/i.test(lic);
+      }).sort(() => Math.random() - 0.5);
+    }
+    const p = commonsPool.pop();
+    if (!p) continue;
+    const ii = p.imageinfo[0], url = ii.thumburl || ii.url;
+    try { await preload(url); } catch (e) { continue; }
+    const title = p.title.replace(/^File:/, "").replace(/\.[a-z]+$/i, "").replace(/ - Google Art Project.*$/i, "");
+    return { url, link: ii.descriptionurl, text: title + " — Wikimedia Commons" };
+  }
+  throw new Error("Commons: no usable image");
+}
+
+async function fetchOne() {
+  const errs = [];
+  const sources = [fromMet, fromAic, fromCma, fromCommons].sort(() => Math.random() - 0.5);
+  for (const src of sources) {
+    try { return await src(); } catch (e) { errs.push(e && e.message ? e.message : String(e)); }
+  }
+  cap.textContent = "Could not load art: " + errs.join("; ");
+  return null;
+}
+
+let LAT = 48.78, LON = 9.18;          // fallback (Stuttgart) until the device location is known
+const DARK_LUM = 95;                  // night: prefer art with average brightness (0-255) at or below this
+const urlp = new URLSearchParams(location.search);   // ?night or ?day forces a mode for testing
+
+function sunEvent(d, rising) {
+  const rad = Math.PI / 180, deg = 180 / Math.PI, mod = (x, m) => ((x % m) + m) % m;
+  const N = Math.floor((Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) - Date.UTC(d.getFullYear(), 0, 0)) / 864e5);
+  const lngH = LON / 15, t = N + ((rising ? 6 : 18) - lngH) / 24;
+  const M = 0.9856 * t - 3.289;
+  const L = mod(M + 1.916 * Math.sin(M * rad) + 0.020 * Math.sin(2 * M * rad) + 282.634, 360);
+  let RA = mod(deg * Math.atan(0.91764 * Math.tan(L * rad)), 360);
+  RA += Math.floor(L / 90) * 90 - Math.floor(RA / 90) * 90;
+  RA /= 15;
+  const sinDec = 0.39782 * Math.sin(L * rad), cosDec = Math.cos(Math.asin(sinDec));
+  const cosH = (Math.cos(90.833 * rad) - sinDec * Math.sin(LAT * rad)) / (cosDec * Math.cos(LAT * rad));
+  if (Math.abs(cosH) > 1) return null;
+  const H = (rising ? 360 - deg * Math.acos(cosH) : deg * Math.acos(cosH)) / 15;
+  const UT = mod(H + RA - 0.06571 * t - 6.622 - lngH, 24);
+  return new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) + UT * 3600e3);
+}
+
+let mode = urlp.has("night") ? "night" : urlp.has("day") ? "day" : "auto";
+function isNight() {
+  if (mode === "night") return true;
+  if (mode === "day") return false;
+  const now = new Date(), ev = [];
+  for (let k = -1; k <= 1; k++) {
+    const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() + k, 12);
+    const r = sunEvent(d, true), s = sunEvent(d, false);
+    if (r) ev.push({ t: r, rise: true });
+    if (s) ev.push({ t: s, rise: false });
+  }
+  if (ev.length < 4) return now.getHours() >= 20 || now.getHours() < 7;
+  ev.sort((x, y) => x.t - y.t);
+  let last = null;
+  for (const e of ev) if (e.t <= now) last = e;
+  return last ? !last.rise : false;
+}
+
+function setLocation(lat, lon, save) {
+  LAT = lat; LON = lon;
+  if (save) { try { localStorage.setItem("artClockLoc", JSON.stringify({ lat, lon, t: Date.now() })); } catch (e) {} }
+  applyNight();
+}
+
+async function initLocation() {
+  try {
+    const c = JSON.parse(localStorage.getItem("artClockLoc") || "null");
+    if (c && Date.now() - c.t < 7 * 864e5) { setLocation(c.lat, c.lon, false); return; }
+  } catch (e) {}
+  const viaGeo = () => new Promise((res, rej) => {
+    if (!navigator.geolocation) return rej();
+    navigator.geolocation.getCurrentPosition(p => res([p.coords.latitude, p.coords.longitude]), rej, { timeout: 8000, maximumAge: 864e5 });
+  });
+  try { const [la, lo] = await viaGeo(); setLocation(la, lo, true); return; } catch (e) {}
+  try {
+    const j = await (await fetch("https://get.geojs.io/v1/ip/geo.json")).json();
+    if (j.latitude && j.longitude) setLocation(parseFloat(j.latitude), parseFloat(j.longitude), true);
+  } catch (e) {}
+}
+initLocation();
+
+function applyNight() { document.body.classList.toggle("night", isNight()); }
+applyNight(); setInterval(applyNight, 30000);
+addEventListener("keydown", e => {
+  if (e.key.toLowerCase() !== "n") return;
+  mode = mode === "auto" ? "night" : mode === "night" ? "day" : "auto";
+  applyNight();
+  cap.textContent = "Mode: " + mode;
+  clearTimeout(capTimer);
+  capTimer = setTimeout(() => { if (currentArt) renderCaption(currentArt); }, 2500);
+});
+
+function measure(url) {
+  return new Promise(res => {
+    const i = new Image(); i.crossOrigin = "anonymous";
+    i.onload = () => {
+      try {
+        const c = document.createElement("canvas"); c.width = c.height = 32;
+        const x = c.getContext("2d"); x.drawImage(i, 0, 0, 32, 32);
+        const d = x.getImageData(0, 0, 32, 32).data; let s = 0;
+        for (let k = 0; k < d.length; k += 4) s += 0.2126 * d[k] + 0.7152 * d[k + 1] + 0.0722 * d[k + 2];
+        res(s / 1024);
+      } catch (e) { res(null); }
+    };
+    i.onerror = () => res(null);
+    i.src = url;
+  });
+}
+
+async function fetchArt() {
+  if (!isNight()) return fetchOne();
+  let best = null;
+  for (let t = 0; t < 8; t++) {
+    const a = await fetchOne();
+    if (!a) break;
+    a.lum = await measure(a.url);
+    if (a.lum === null || a.lum <= DARK_LUM) return a;
+    if (!best || a.lum < best.lum) best = a;
+  }
+  return best;
+}
+
+let cursorTimer;
+function wake() {
+  document.body.classList.remove("hide-cursor");
+  clearTimeout(cursorTimer);
+  cursorTimer = setTimeout(() => document.body.classList.add("hide-cursor"), 5000);
+}
+["mousemove", "mousedown", "wheel"].forEach(ev => addEventListener(ev, wake, { passive: true }));
+wake();
+
+function fit() {
+  const art = document.getElementById("art");
+  const pad = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--pad")) || 0;
+  const w = art.clientWidth, hgt = art.clientHeight;
+  const extra = 2 * (Math.min(innerWidth, innerHeight) * (0.011 + 0.022));
+  document.documentElement.style.setProperty("--maxw", Math.max(50, w - extra) + "px");
+  document.documentElement.style.setProperty("--maxh", Math.max(50, hgt - extra) + "px");
+}
+addEventListener("resize", fit);
+
+let history = [], hi = -1, currentArt = null, busy = false, capTimer;
+
+function renderCaption(art) {
+  cap.textContent = "";
+  if (art.link) {
+    const a = document.createElement("a");
+    a.href = art.link; a.target = "_blank"; a.rel = "noopener noreferrer"; a.textContent = art.text;
+    a.addEventListener("click", e => e.stopPropagation());
+    cap.appendChild(a);
+  } else cap.textContent = art.text;
+}
+
+function display(art) {
+  const back = 1 - front;
+  slots[back].querySelector("img").src = art.url;
+  slots[back].classList.add("on");
+  slots[front].classList.remove("on");
+  front = back;
+  currentArt = art;
+  clearTimeout(capTimer);
+  renderCaption(art);
+}
+
+async function forward() {
+  if (hi < history.length - 1) { hi++; display(history[hi]); return; }
+  if (busy) return;
+  busy = true;
+  const art = next || await fetchArt();
+  next = null;
+  if (art) {
+    history.push(art);
+    if (history.length > 50) history.shift();
+    hi = history.length - 1;
+    display(art);
+  }
+  busy = false;
+  next = await fetchArt();
+}
+
+function backward() {
+  if (hi > 0) { hi--; display(history[hi]); }
+}
+fit(); forward(); setInterval(forward, INTERVAL_MS);
+
+document.body.addEventListener("click", () => {
+  if (!document.fullscreenElement) document.documentElement.requestFullscreen();
+  else document.exitFullscreen();
+});
+document.addEventListener("keydown", e => {
+  if (e.key === "ArrowRight") forward();
+  else if (e.key === "ArrowLeft") backward();
+});
+if ("wakeLock" in navigator) navigator.wakeLock.request("screen").catch(() => {});
+</script>
 </body>
 </html>
