@@ -30,8 +30,11 @@
   #caption a { color: inherit; text-decoration: none; }
   #caption a:hover { text-decoration: none; }
   body.hide-cursor, body.hide-cursor * { cursor: none; }
-  #caption { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; height: 2.8em; }
-  @media (orientation: portrait) { #caption { -webkit-line-clamp: 3; line-clamp: 3; height: 4.2em; } }
+  #caption { --cf: min(1.8vh, 3vw); font-size: calc(var(--cf) * var(--s, 1)); display: block; overflow: hidden; height: calc(var(--cf) * 5.6); max-width: 50%; }
+  @media (orientation: portrait) { #caption { max-width: 100%; } }
+  #caption .ln { display: block; overflow-wrap: anywhere; }
+  #caption .ar { font-weight: 600; }
+  #caption .ti { font-style: italic; }
   @keyframes capIn { from { opacity: 0; } to { opacity: 1; } }
   #caption a { animation: capIn 1.5s ease; }
   body { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
@@ -66,11 +69,11 @@ const MET = "https://collectionapi.metmuseum.org/public/collection/v1";
 const AIC = "https://api.artic.edu/api/v1/artworks/search";
 const CMA = "https://openaccess-api.clevelandart.org/api/artworks/";
 const COMMONS = "https://commons.wikimedia.org/w/api.php";
-const INTERVAL_MS = 600000;
+const INTERVAL_MS = 120000;
 const QUERIES = ["landscape", "portrait", "garden", "sea", "still life", "winter", "flowers", "city"];
 const slots = [document.getElementById("a"), document.getElementById("b")];
 const cap = document.getElementById("caption");
-let front = 0, metDepts = null, metByDept = {}, aicPool = [], cmaTotal = null, commonsPool = [], next = null;
+let front = 0, metTotal = null, metIds = [], aicPool = [], cmaTotal = null, commonsPool = [], next = null;
 
 function tick() {
   const n = new Date();
@@ -82,28 +85,34 @@ setInterval(tick, 1000); tick();
 const q = () => QUERIES[Math.floor(Math.random() * QUERIES.length)];
 const preload = url => new Promise((res, rej) => { const i = new Image(); i.referrerPolicy = 'no-referrer'; i.onload = res; i.onerror = rej; i.src = url; });
 
+function line(title, artist, date, medium, place) {
+  const c = s => { s = String(s || "").replace(/\s+/g, " ").trim(); return s.length > 400 ? s.slice(0, 397).trimEnd() + "…" : s; };
+  return { title: c(title), artist: c(artist), date: c(date), medium: c(medium), place: c(place) };
+}
+
 async function fromMet() {
-  if (!metDepts) {
-    const r = await fetch(`${MET}/departments`);
-    if (!r.ok) throw new Error("Met HTTP " + r.status);
-    metDepts = ((await r.json()).departments || []).map(d => d.departmentId);
-    if (!metDepts.length) { metDepts = null; throw new Error("Met: no departments"); }
-  }
-  for (let t = 0; t < 25; t++) {
-    const dept = metDepts[Math.floor(Math.random() * metDepts.length)];
-    if (!metByDept[dept]) {
-      const r = await fetch(`${MET}/objects?departmentIds=${dept}`);
-      if (!r.ok) continue;
-      metByDept[dept] = ((await r.json()).objectIDs || []).sort(() => Math.random() - 0.5);
+  const q11 = `${MET.replace("/v1", "/v1.1")}/search?hasImages=true&medium=Paintings|Drawings|Prints&q=*`;
+  for (let t = 0; t < 12; t++) {
+    if (!metIds.length) {
+      if (metTotal === null) {
+        const r0 = await fetch(`${q11}&limit=1`);
+        if (!r0.ok) throw new Error("Met HTTP " + r0.status);
+        metTotal = (await r0.json()).total || 0;
+        if (!metTotal) { metTotal = null; throw new Error("Met: no results"); }
+      }
+      const reach = Math.min(metTotal, 10000);
+      const r = await fetch(`${q11}&offset=${Math.floor(Math.random() * Math.max(1, reach - 100))}&limit=100`);
+      if (!r.ok) throw new Error("Met HTTP " + r.status);
+      metIds = ((await r.json()).objectIDs || []).sort(() => Math.random() - 0.5);
+      if (!metIds.length) continue;
     }
-    const id = metByDept[dept].pop();
-    if (!id) continue;
     let o;
-    try { o = await (await fetch(`${MET}/objects/${id}`)).json(); } catch (e) { continue; }
+    try { o = await (await fetch(`${MET}/objects/${metIds.pop()}`)).json(); } catch (e) { continue; }
     if (!o.isPublicDomain || !o.primaryImageSmall) continue;
+    if (!/paint|drawing|print|watercolo|pastel|miniature|etching|engraving|lithograph|woodcut/i.test(`${o.classification} ${o.objectName}`)) continue;
     let img = o.primaryImage || o.primaryImageSmall;
     try { await preload(img); } catch (e) { img = o.primaryImageSmall; try { await preload(img); } catch (e2) { continue; } }
-    return { url: img, link: o.objectURL, text: [o.title, o.artistDisplayName || o.culture, o.objectDate].filter(Boolean).join(" · ") + " — The Met, CC0" };
+    return { url: img, link: o.objectURL, text: line(o.title, o.artistDisplayName || o.culture, o.objectDate, o.medium, "The Metropolitan Museum of Art, New York") };
   }
   throw new Error("Met: no usable image");
 }
@@ -111,7 +120,7 @@ async function fromMet() {
 async function fromAic() {
   for (let t = 0; t < 10; t++) {
     if (!aicPool.length) {
-      const u = `${AIC}?q=${encodeURIComponent(q())}&query[term][is_public_domain]=true&fields=id,title,artist_display,date_display,image_id&limit=100`;
+      const u = `${AIC}?q=${encodeURIComponent(q())}&query[term][is_public_domain]=true&query[term][artwork_type_title]=Painting&fields=id,title,artist_display,date_display,medium_display,image_id&limit=100`;
       const r = await fetch(u);
       if (!r.ok) throw new Error("AIC HTTP " + r.status);
       const j = await r.json();
@@ -121,13 +130,13 @@ async function fromAic() {
     const d = aicPool.pop();
     const url = `https://www.artic.edu/iiif/2/${d.image_id}/full/1686,/0/default.jpg`;
     try { await preload(url); } catch (e) { continue; }
-    return { url, link: "https://www.artic.edu/artworks/" + d.id, text: [d.title, (d.artist_display || "").split("\n")[0], d.date_display].filter(Boolean).join(" · ") + " — Art Institute of Chicago, CC0" };
+    return { url, link: "https://www.artic.edu/artworks/" + d.id, text: line(d.title, (d.artist_display || "").split("\n")[0], d.date_display, d.medium_display, "Art Institute of Chicago") };
   }
   throw new Error("AIC: images blocked");
 }
 
 async function fromCma() {
-  const base = `${CMA}?type=Painting&cc0&has_image=1&limit=1&fields=id,title,creators,creation_date,images,url`;
+  const base = `${CMA}?type=Painting&cc0&has_image=1&limit=1&fields=id,title,creators,creation_date,technology,images,url`;
   if (cmaTotal === null) {
     const j0 = await (await fetch(base)).json();
     cmaTotal = (j0.info && j0.info.total) || 0;
@@ -143,7 +152,7 @@ async function fromCma() {
     if (!img) continue;
     try { await preload(img); } catch (e) { img = small; try { await preload(img); } catch (e2) { continue; } }
     const artist = ((d.creators && d.creators[0] && d.creators[0].description) || "").split(" (")[0];
-    return { url: img, link: d.url, text: [d.title, artist, d.creation_date].filter(Boolean).join(" · ") + " — Cleveland Museum of Art, CC0" };
+    return { url: img, link: d.url, text: line(d.title, artist, d.creation_date, d.technology, "Cleveland Museum of Art") };
   }
   throw new Error("CMA: no usable image");
 }
@@ -166,15 +175,133 @@ async function fromCommons() {
     if (!p) continue;
     const ii = p.imageinfo[0], url = ii.thumburl || ii.url;
     try { await preload(url); } catch (e) { continue; }
-    const title = p.title.replace(/^File:/, "").replace(/\.[a-z]+$/i, "").replace(/ - Google Art Project.*$/i, "");
-    return { url, link: ii.descriptionurl, text: title + " — Wikimedia Commons, public domain" };
+    const fileTitle = p.title.replace(/^File:/, "").replace(/\.[a-z]+$/i, "").replace(/ - Google Art Project.*$/i, "");
+    const em = ii.extmetadata || {};
+    const plain = s => s ? new DOMParser().parseFromString(s, "text/html").body.textContent.replace(/\s+/g, " ").trim() : "";
+    const cats = ((em.Categories && em.Categories.value) || "").split("|");
+    let where = "";
+    for (const c of cats) {
+      const m = c.match(/^(?:paintings|art|artworks|works|google art project works|oil paintings|watercolou?rs|drawings)\s+in\s+(?:the\s+)?(.+)$/i);
+      if (m) { where = m[1].trim(); break; }
+    }
+    const dedupe = s => { for (let n = 1; n <= s.length / 2; n++) if (s.length % n === 0 && s.slice(0, n).repeat(s.length / n) === s) return s.slice(0, n); return s; };
+    const noQs = s => { if (!/QS:/i.test(s)) return s; const m = s.match(/en:"([^"]+)"/); return m ? m[1] : ""; };
+    let artist = dedupe(noQs(plain(em.Artist && em.Artist.value)));
+    if (/^unknown/i.test(artist)) artist = "Unknown artist";
+    if (artist.length > 70) artist = "";
+    let title = dedupe(noQs(plain(em.ObjectName && em.ObjectName.value)));
+    if (!title || title.length > 120) title = fileTitle;
+    const k = title.indexOf(" - ");
+    if (k > 0 && artist && artist.toLowerCase().includes(title.slice(0, k).trim().toLowerCase())) title = title.slice(k + 3).trim();
+    const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+    const fixDate = s => {
+      if (!s) return "";
+      const m = s.match(/([+-]?\d{4})-(\d\d)-(\d\d)(?:T[\d:]+Z)?(?:\/(\d+))?/);
+      if (m) {
+        const y = String(parseInt(m[1], 10)), mo = +m[2], d = +m[3], pr = +(m[4] || (d ? 11 : mo ? 10 : 9));
+        if (pr >= 11 && mo && d) return `${d} ${MONTHS[mo - 1]} ${y}`;
+        if (pr === 10 && mo) return `${MONTHS[mo - 1]} ${y}`;
+        return y;
+      }
+      return s.replace(/date\s*QS:P\d+,?/gi, "").replace(/QS:P\d+,?/gi, "").trim();
+    };
+    const date = fixDate(plain(em.DateTimeOriginal && em.DateTimeOriginal.value));
+    return { url, link: ii.descriptionurl, text: line(title, artist, date, plain(em.Medium && em.Medium.value), where ? where + "" : "Wikimedia Commons") };
   }
   throw new Error("Commons: no usable image");
 }
 
+const HARVARD_KEY = "";   // free key from harvardartmuseums.org/collections/api; Harvard is skipped while this is empty
+let harvardTotalPages = null, harvardPool = [];
+
+async function fromHarvard() {
+  if (!HARVARD_KEY) throw new Error("Harvard: no API key");
+  for (let t = 0; t < 8; t++) {
+    if (!harvardPool.length) {
+      const base = `https://api.harvardartmuseums.org/object?apikey=${HARVARD_KEY}&classification=Paintings|Drawings|Prints&hasimage=1&size=100&fields=title,dated,medium,people,url,primaryimageurl,baseimageurl,imagepermissionlevel`;
+      if (harvardTotalPages === null) {
+        const r0 = await fetch(base + "&size=1");
+        if (!r0.ok) throw new Error("Harvard HTTP " + r0.status);
+        harvardTotalPages = Math.max(1, Math.ceil(((await r0.json()).info || {}).totalrecords / 100) || 1);
+      }
+      const r = await fetch(`${base}&page=${1 + Math.floor(Math.random() * harvardTotalPages)}`);
+      if (!r.ok) throw new Error("Harvard HTTP " + r.status);
+      harvardPool = ((await r.json()).records || []).filter(o => o.imagepermissionlevel === 0 && (o.baseimageurl || o.primaryimageurl)).sort(() => Math.random() - 0.5);
+    }
+    const o = harvardPool.pop();
+    if (!o) continue;
+    let img = o.baseimageurl ? `${o.baseimageurl}/full/!2400,2400/0/default.jpg` : o.primaryimageurl;
+    try { await preload(img); } catch (e) { img = o.primaryimageurl; if (!img) continue; try { await preload(img); } catch (e2) { continue; } }
+    const who = (o.people || []).map(p => p.name).filter(Boolean)[0];
+    return { url: img, link: o.url, text: line(o.title, who, o.dated, o.medium, "Harvard Art Museums, Cambridge, MA") };
+  }
+  throw new Error("Harvard: no usable image");
+}
+
+let rijksPool = [];
+const rijksTypes = ["painting", "drawing", "print"];
+
+async function rijksText(u) {
+  const r = await fetch(u + (u.includes("?") ? "&" : "?") + "_profile=la-framed");
+  if (!r.ok) throw new Error("HTTP " + r.status);
+  return r.text();
+}
+async function rijksMicr(txt, depth) {
+  const m = txt.match(/iiif\.micr\.io\/([A-Za-z0-9]+)/);
+  if (m) return m[1];
+  if (depth >= 3) return null;
+  let j; try { j = JSON.parse(txt); } catch (e) { return null; }
+  const ids = new Set();
+  const walk = o => {
+    if (Array.isArray(o)) return o.forEach(walk);
+    if (o && typeof o === "object") {
+      for (const k of ["shows", "digitally_shown_by"]) (Array.isArray(o[k]) ? o[k] : []).forEach(x => x && x.id && ids.add(x.id));
+      Object.values(o).forEach(walk);
+    }
+  };
+  walk(j);
+  for (const id of [...ids].slice(0, 3)) {
+    try { const r = await rijksMicr(await rijksText(id), depth + 1); if (r) return r; } catch (e) {}
+  }
+  return null;
+}
+
+async function fromRijks() {
+  for (let t = 0; t < 8; t++) {
+    if (!rijksPool.length) {
+      const ty = rijksTypes[Math.floor(Math.random() * rijksTypes.length)];
+      const dec = 150 + Math.floor(Math.random() * 42);
+      const r = await fetch(`https://data.rijksmuseum.nl/search/collection?type=${ty}&imageAvailable=true&creationDate=${dec}?`);
+      if (!r.ok) throw new Error("Rijksmuseum HTTP " + r.status);
+      rijksPool = ((await r.json()).orderedItems || []).map(i => i.id).filter(Boolean).sort(() => Math.random() - 0.5);
+      if (!rijksPool.length) continue;
+    }
+    const id = rijksPool.pop();
+    let txt, micr;
+    try { txt = await rijksText(id); micr = await rijksMicr(txt, 0); } catch (e) { continue; }
+    if (!micr) continue;
+    const m = [0, micr];
+    let title = "", who = "", date = "", medium = "";
+    try {
+      const j = JSON.parse(txt);
+      const names = (j.identified_by || []).filter(x => x.type === "Name" && x.content);
+      const nm = names.find(x => JSON.stringify(x.language || "").includes("300388277")) || names[0];
+      title = nm ? nm.content : "";
+      const pr = j.produced_by || {};
+      date = (pr.timespan && pr.timespan.identified_by || []).map(x => x.content).filter(Boolean)[0] || "";
+      medium = (j.made_of || []).map(x => x._label || x.content).filter(Boolean).slice(0, 2).join(", ");
+      who = (pr.part || []).map(p => (p.carried_out_by || [])[0] && p.carried_out_by[0]._label).filter(Boolean)[0] || "";
+    } catch (e) {}
+    let img = `https://iiif.micr.io/${m[1]}/full/!2400,2400/0/default.jpg`;
+    try { await preload(img); } catch (e) { img = `https://iiif.micr.io/${m[1]}/full/max/0/default.jpg`; try { await preload(img); } catch (e2) { continue; } }
+    return { url: img, link: id, text: line(title || "Untitled", who, date, medium, "Rijksmuseum, Amsterdam") };
+  }
+  throw new Error("Rijksmuseum: no usable image");
+}
+
 async function fetchOne() {
   const errs = [];
-  const sources = [fromMet, fromAic, fromCma, fromCommons].sort(() => Math.random() - 0.5);
+  const sources = [fromMet, fromAic, fromCma, fromCommons, fromRijks, ...(HARVARD_KEY ? [fromHarvard] : [])].sort(() => Math.random() - 0.5);
   for (const src of sources) {
     try { return await src(); } catch (e) { errs.push(e && e.message ? e.message : String(e)); }
   }
@@ -289,7 +416,7 @@ let cursorTimer;
 function wake() {
   document.body.classList.remove("hide-cursor");
   clearTimeout(cursorTimer);
-  cursorTimer = setTimeout(() => document.body.classList.add("hide-cursor"), 5000);
+  cursorTimer = setTimeout(() => document.body.classList.add("hide-cursor"), 5000); //cursor auto hide time
 }
 ["mousemove", "mousedown", "wheel"].forEach(ev => addEventListener(ev, wake, { passive: true }));
 wake();
@@ -306,14 +433,34 @@ addEventListener("resize", fit);
 
 let history = [], hi = -1, currentArt = null, busy = false, capTimer;
 
+function fitCaption() {
+  let s = 1;
+  cap.style.setProperty("--s", s);
+  while (cap.scrollHeight > cap.clientHeight + 1 && s > 0.55) { s = Math.round((s - 0.05) * 100) / 100; cap.style.setProperty("--s", s); }
+}
+addEventListener("resize", () => fitCaption());
+
 function renderCaption(art) {
   cap.textContent = "";
+  const t = art.text;
+  if (typeof t === "string") { cap.textContent = t; fitCaption(); return; }
+  const box = art.link ? document.createElement("a") : document.createElement("div");
   if (art.link) {
-    const a = document.createElement("a");
-    a.href = art.link; a.target = "_blank"; a.rel = "noopener noreferrer"; a.textContent = art.text;
-    a.addEventListener("click", e => e.stopPropagation());
-    cap.appendChild(a);
-  } else cap.textContent = art.text;
+    box.href = art.link; box.target = "_blank"; box.rel = "noopener noreferrer";
+    box.addEventListener("click", e => e.stopPropagation());
+  }
+  const add = (cls, ...kids) => {
+    const d = document.createElement("span"); d.className = "ln " + cls;
+    kids.forEach(k => d.append(k));
+    box.appendChild(d);
+  };
+  if (t.artist) add("ar", t.artist);
+  const ti = document.createElement("span"); ti.className = "ti"; ti.textContent = t.title || "Untitled";
+  add("", ...(t.date ? [ti, ", " + t.date] : [ti]));
+  const l3 = [t.medium, t.place].filter(Boolean).join(" · ");
+  if (l3) add("", l3);
+  cap.appendChild(box);
+  fitCaption();
 }
 
 function display(art) {
@@ -390,15 +537,15 @@ if (isMobile) {
 }
 (function () {
   const rows = isMobile
-    ? [["Swipe", "next or previous picture"], ["Hold", "night mode (auto, night, day)"], ["Tap", "fullscreen"], ["Caption", "open the artwork page"]]
-    : [["← →", "previous or next picture"], ["N", "night mode (auto, night, day)"], ["Click", "fullscreen"], ["Caption", "open the artwork page"]];
+    ? [["Swipe", "next or previous painting"], ["Hold", "night mode (auto, night, day)"], ["Tap", "fullscreen"], ["Caption", "open the artwork page"]]
+    : [["← →", "previous or next painting"], ["N", "night mode (auto, night, day)"], ["Click", "fullscreen"], ["Caption", "open the artwork page"]];
   const help = document.getElementById("help"), guide = document.getElementById("guide");
   guide.innerHTML = rows.map(r => `<div><b>${r[0]}</b>${r[1]}</div>`).join("");
   help.addEventListener("click", e => { e.stopPropagation(); help.classList.toggle("open"); clearTimeout(t); });
   document.addEventListener("click", () => help.classList.remove("open"));
   help.addEventListener("touchstart", e => e.stopPropagation(), { passive: true });
   help.classList.add("open");
-  const t = setTimeout(() => help.classList.remove("open"), 5000);
+  const t = setTimeout(() => help.classList.remove("open"), 5000); // info büble auto hide time
 })();
 
 if ("wakeLock" in navigator) navigator.wakeLock.request("screen").catch(() => {});
