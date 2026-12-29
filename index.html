@@ -206,7 +206,7 @@ async function fromCommons() {
       return s.replace(/date\s*QS:P\d+,?/gi, "").replace(/QS:P\d+,?/gi, "").trim();
     };
     const date = fixDate(plain(em.DateTimeOriginal && em.DateTimeOriginal.value));
-    return { url, link: ii.descriptionurl, text: line(title, artist, date, plain(em.Medium && em.Medium.value), where ? where + "" : "Wikimedia Commons") };
+    return { url, link: ii.descriptionurl, text: line(title, artist, date, plain(em.Medium && em.Medium.value), where ? where : "Wikimedia Commons") };
   }
   throw new Error("Commons: no usable image");
 }
@@ -281,7 +281,7 @@ async function fromRijks() {
     try { txt = await rijksText(id); micr = await rijksMicr(txt, 0); } catch (e) { continue; }
     if (!micr) continue;
     const m = [0, micr];
-    let title = "", who = "", date = "", medium = "";
+    let title = "", who = "", date = "", medium = "", objnum = "";
     try {
       const j = JSON.parse(txt);
       const names = (j.identified_by || []).filter(x => x.type === "Name" && x.content);
@@ -291,27 +291,94 @@ async function fromRijks() {
       date = (pr.timespan && pr.timespan.identified_by || []).map(x => x.content).filter(Boolean)[0] || "";
       medium = (j.made_of || []).map(x => x._label || x.content).filter(Boolean).slice(0, 2).join(", ");
       const actors = [];
-      const addActor = a => {
-        if (!a) return;
-        const en = (a.notation || []).find(n => n["@language"] === "en" && n["@value"]);
-        const nm = (a.identified_by || []).find(n => n.type === "Name" && n.content);
-        const v = en ? en["@value"] : nm ? nm.content : a._label;
-        if (v && !actors.includes(v)) actors.push(v);
+      const nameOf = x => {
+        const en = (x.notation || []).find(n => n["@language"] === "en" && n["@value"]);
+        const nm = (x.identified_by || []).find(n => n.type === "Name" && n.content);
+        return en ? en["@value"] : nm ? nm.content : x._label || "";
       };
-      (pr.carried_out_by || []).forEach(addActor);
-      (pr.part || []).forEach(p => (p.carried_out_by || []).forEach(addActor));
-      who = actors.slice(0, 2).join(" and ");
+      const nodes = [];
+      const walkA = n => {
+        if (!n || typeof n !== "object") return;
+        if (Array.isArray(n)) return n.forEach(walkA);
+        if (n.carried_out_by) [].concat(n.carried_out_by).forEach(a => a && nodes.push(a));
+        Object.values(n).forEach(walkA);
+      };
+      walkA(pr);
+      for (const a of nodes.slice(0, 3)) {
+        let v = nameOf(a);
+        if (!v && a.id) { try { v = nameOf(JSON.parse(await rijksText(a.id))); } catch (e2) {} }
+        if (v && !actors.includes(v)) actors.push(v);
+      }
+      who = actors.slice(0, 2).join(" and ") || (nodes.length ? "" : "Anonymous");
+      const idf = (j.identified_by || []).find(x => x.type === "Identifier" && x.content && JSON.stringify(x.classified_as || []).includes("22015218"));
+      if (idf) objnum = idf.content;
     } catch (e) {}
     let img = `https://iiif.micr.io/${m[1]}/full/!2400,2400/0/default.jpg`;
     try { await preload(img); } catch (e) { img = `https://iiif.micr.io/${m[1]}/full/max/0/default.jpg`; try { await preload(img); } catch (e2) { continue; } }
-    return { url: img, link: id, text: line(title || "Untitled", who, date, medium, "Rijksmuseum, Amsterdam") };
+    return { url: img, link: objnum ? "https://www.rijksmuseum.nl/en/collection/" + encodeURIComponent(objnum) : id, text: line(title || "Untitled", who, date, medium, "Rijksmuseum, Amsterdam") };
   }
   throw new Error("Rijksmuseum: no usable image");
 }
 
+const GETTY = "https://data.getty.edu/museum/collection";
+let gettyTotal = null, gettyPool = [];
+const GETTY_SPARQL = w => `PREFIX crm: <http://www.cidoc-crm.org/cidoc-crm/> ${w}`;
+
+async function gettySparql(q) {
+  const r = await fetch(`${GETTY}/sparql?query=${encodeURIComponent(q)}&format=json`);
+  if (!r.ok) throw new Error("Getty SPARQL HTTP " + r.status);
+  return (await r.json()).results.bindings;
+}
+
+async function fromGetty() {
+  const where = "?o crm:P2_has_type <http://vocab.getty.edu/aat/300033618> . ?o crm:P138i_has_representation ?i .";
+  for (let t = 0; t < 8; t++) {
+    if (!gettyPool.length) {
+      if (gettyTotal === null) {
+        const b = await gettySparql(GETTY_SPARQL(`SELECT (COUNT(DISTINCT ?o) AS ?n) WHERE { ${where} }`));
+        gettyTotal = parseInt(b[0].n.value, 10) || 0;
+        if (!gettyTotal) { gettyTotal = null; throw new Error("Getty: no paintings found"); }
+      }
+      const off = Math.floor(Math.random() * Math.max(1, gettyTotal - 40));
+      const b = await gettySparql(GETTY_SPARQL(`SELECT DISTINCT ?o WHERE { ${where} } ORDER BY ?o LIMIT 40 OFFSET ${off}`));
+      gettyPool = b.map(x => x.o.value).sort(() => Math.random() - 0.5);
+      if (!gettyPool.length) continue;
+    }
+    const id = gettyPool.pop();
+    let j;
+    try { const r = await fetch(id); if (!r.ok) continue; j = await r.json(); } catch (e) { continue; }
+    let iiif = null;
+    const walk = n => {
+      if (iiif || !n || typeof n !== "object") return;
+      if (Array.isArray(n)) return n.forEach(walk);
+      if (n.type === "VisualItem") {
+        const cc0 = JSON.stringify(n.subject_to || []).includes("publicdomain/zero/1.0");
+        const m = JSON.stringify(n).match(/https:\/\/media\.getty\.edu\/iiif\/image\/[0-9a-f-]{36}/i);
+        if (cc0 && m) { iiif = m[0]; return; }
+      }
+      Object.values(n).forEach(walk);
+    };
+    walk(j.representation || j);
+    if (!iiif) continue;
+    let img = `${iiif}/full/!2400,2400/0/default.jpg`;
+    try { await preload(img); } catch (e) { img = `${iiif}/full/1600,/0/default.jpg`; try { await preload(img); } catch (e2) { continue; } }
+    const names = (j.identified_by || []).filter(x => x.type === "Name" && x.content);
+    const title = (names.find(x => JSON.stringify(x.classified_as || []).includes("300404670")) || names[0] || {}).content || j._label || "";
+    const pr = j.produced_by || {};
+    const actors = [];
+    const addA = a => { if (a && a._label && !actors.includes(a._label)) actors.push(a._label); };
+    (pr.carried_out_by || []).forEach(addA);
+    (pr.part || []).forEach(p => (p.carried_out_by || []).forEach(addA));
+    const date = (pr.timespan && pr.timespan.identified_by || []).map(x => x.content).filter(Boolean)[0] || "";
+    const medium = (j.made_of || []).map(x => x._label).filter(Boolean).slice(0, 2).join(", ");
+    return { url: img, link: id, text: line(title || "Untitled", actors.slice(0, 2).join(" and "), date, medium, "J. Paul Getty Museum, Los Angeles") };
+  }
+  throw new Error("Getty: no usable image");
+}
+
 async function fetchOne() {
   const errs = [];
-  const sources = [fromMet, fromAic, fromCma, fromCommons, fromRijks, ...(HARVARD_KEY ? [fromHarvard] : [])].sort(() => Math.random() - 0.5);
+  const sources = [fromMet, fromAic, fromCma, fromCommons, fromRijks, fromGetty, ...(HARVARD_KEY ? [fromHarvard] : [])].sort(() => Math.random() - 0.5);
   for (const src of sources) {
     try { return await src(); } catch (e) { errs.push(e && e.message ? e.message : String(e)); }
   }
@@ -426,7 +493,7 @@ let cursorTimer;
 function wake() {
   document.body.classList.remove("hide-cursor");
   clearTimeout(cursorTimer);
-  cursorTimer = setTimeout(() => document.body.classList.add("hide-cursor"), 5000); //cursor auto hide time
+  cursorTimer = setTimeout(() => document.body.classList.add("hide-cursor"), 5000);
 }
 ["mousemove", "mousedown", "wheel"].forEach(ev => addEventListener(ev, wake, { passive: true }));
 wake();
@@ -555,7 +622,7 @@ if (isMobile) {
   document.addEventListener("click", () => help.classList.remove("open"));
   help.addEventListener("touchstart", e => e.stopPropagation(), { passive: true });
   help.classList.add("open");
-  const t = setTimeout(() => help.classList.remove("open"), 5000); // info büble auto hide time
+  const t = setTimeout(() => help.classList.remove("open"), 5000);
 })();
 
 if ("wakeLock" in navigator) navigator.wakeLock.request("screen").catch(() => {});
