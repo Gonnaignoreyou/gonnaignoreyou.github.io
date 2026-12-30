@@ -218,7 +218,7 @@ async function fromCommons() {
   throw new Error("Commons: no usable image");
 }
 
-const HARVARD_KEY = "";   // free key from harvardartmuseums.org/collections/api; Harvard is skipped while this is empty
+const HARVARD_KEY = "ba005a31-0caa-452c-a19c-9f33a6630642";   // free key from harvardartmuseums.org/collections/api; Harvard is skipped while this is empty
 let harvardPages = {}, harvardPool = [];
 
 async function fromHarvard() {
@@ -496,15 +496,30 @@ function measure(url) {
   });
 }
 
+const FIT = !urlp.has("nofit");          // ?nofit turns off matching the art's shape to the screen's
+const FIT_OK = Math.log(1.6);            // accept art within 1.6x of the screen's aspect ratio
+const dims = url => new Promise(res => { const i = new Image(); i.referrerPolicy = "no-referrer"; i.onload = () => res(i.naturalWidth / i.naturalHeight); i.onerror = () => res(null); i.src = url; });
+
 async function fetchArt() {
-  if (!isNight()) return fetchOne();
+  const night = isNight();
+  const tries = night ? 8 : FIT ? 4 : 1;
   let best = null;
-  for (let t = 0; t < 8; t++) {
+  for (let t = 0; t < tries; t++) {
     const a = await fetchOne();
     if (!a) break;
-    a.lum = await measure(a.url);
-    if (a.lum === null || a.lum <= DARK_LUM) return a;
-    if (!best || a.lum < best.lum) best = a;
+    let shape = 0;
+    if (FIT) {
+      const r = await dims(a.url);
+      shape = r ? Math.abs(Math.log(r / (innerWidth / innerHeight))) : FIT_OK;
+    }
+    let dark = 0;
+    if (night) {
+      a.lum = await measure(a.url);
+      dark = a.lum === null ? 0 : Math.max(0, a.lum - DARK_LUM) / 100;
+    }
+    a.cost = (FIT ? Math.max(0, shape - FIT_OK) : 0) + dark;
+    if (a.cost === 0) return a;
+    if (!best || a.cost < best.cost) best = a;
   }
   return best;
 }
